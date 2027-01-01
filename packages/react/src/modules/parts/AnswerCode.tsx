@@ -17,25 +17,29 @@ function selectCode(code: HTMLElement | null) {
     selection.selectAllChildren(code);
   }
 }
-
 function useCopyCode(text: string) {
   const codeRef = useRef<HTMLElement>(null);
-  const [copied, setCopied] = useState(false);
+  const [copiedText, setCopiedText] = useState<string | null>(null);
+
+  const copied = copiedText === text;
+
   useEffect(() => {
-    if (!copied) {
+    if (copiedText === null) {
       return undefined;
     }
-    const timer = setTimeout(() => setCopied(false), COPIED_MS);
+
+    const timer = setTimeout(() => setCopiedText(null), COPIED_MS);
     return () => clearTimeout(timer);
-  }, [copied]);
+  }, [copiedText]);
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
-      setCopied(true);
+      setCopiedText(text);
     } catch {
       selectCode(codeRef.current);
     }
   };
+
   return { codeRef, copied, copy };
 }
 

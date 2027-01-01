@@ -53,6 +53,60 @@ async function ask(page: Page, question: string) {
   await page.getByRole('button', { name: 'Send' }).click();
 }
 
+test('clears copied feedback when a streaming code block changes', async ({ page }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 10_000));
+
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+  await stubWallet(page);
+  await page.goto('/?module=inline');
+  await ask(page, 'Show me a Swift example');
+
+  const push = (delta: string) =>
+    page.evaluate((chunk) => (window as StreamWindow).__pushChunk?.(chunk), delta);
+
+  const code = page.locator('.aic-code code');
+  const copyButton = page.locator('.aic-code-copy');
+  const status = page.getByRole('status');
+
+  try {
+    await push('```swift\nlet a = 1\n');
+    await expect(code).toHaveText('let a = 1');
+
+    await copyButton.click();
+    await expect(copyButton).toContainText('Copied');
+    await expect(status).toHaveText('Copied');
+
+    const originalClipboard = await page.evaluate(() => navigator.clipboard.readText());
+    expect(originalClipboard).toBe('let a = 1');
+
+    // Append code while the copied feedback timer is frozen.
+    await push('print(a)\n');
+    await expect(code).toHaveText('let a = 1\nprint(a)');
+
+    // This is the core regression assertion.
+    await expect(copyButton).toContainText('Copy code');
+    await expect(status).toBeEmpty();
+
+    // The original clipboard must remain unchanged.
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(originalClipboard);
+
+    await page.evaluate(() => (window as StreamWindow).__finishStream?.());
+
+    await expect(page.locator('.aic-stop')).toHaveCount(0);
+
+    // A fresh click must copy the updated code.
+    await copyButton.click();
+    await expect(copyButton).toContainText('Copied');
+
+    const finalClipboard = await page.evaluate(() => navigator.clipboard.readText());
+
+    expect(finalClipboard.replace(/\r\n/g, '\n')).toBe('let a = 1\nprint(a)');
+  } finally {
+    await page.evaluate(() => (window as StreamWindow).__finishStream?.());
+  }
+});
+
 // Each test asks one question, and its answer has to end as a visitor's does: the chat stops answering and shows
 // no failure. A wallet whose answer the SDK cannot read leaves the text it streamed on the page under "Something
 // went wrong", so the drawing would be checked on a failed answer.
